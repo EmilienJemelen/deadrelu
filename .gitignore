@@ -1,0 +1,31 @@
+__pycache__/
+*.pyc
+*.pth
+data/
+output.pdf
+!models_weights/*.pth
+
+# GMIC/ is vendored (source, LICENSE/NOTICE, sample images) so the repo is
+# self-contained. Only the extra files from a full nyukat/GMIC clone that
+# aren't needed to run GMIC.ipynb are ignored below.
+GMIC/models/sample_model_2.p
+GMIC/models/sample_model_3.p
+GMIC/models/sample_model_4.p
+GMIC/models/sample_model_5.p
+GMIC/sample_data/segmentation/
+GMIC/sample_data/exam_list_before_cropping.pkl
+GMIC/sample_data/sample_visualization.png
+GMIC/example_notebook.ipynb
+GMIC/run.sh
+GMIC/requirements.txt
+GMIC/mia_structure.png
+GMIC/README.md
+GMIC/src/data_loading/
+GMIC/src/optimal_centers/
+GMIC/src/scripts/
+GMIC/src/cropping/
+GMIC/src/constants.py
+GMIC/src/utilities/data_handling.py
+GMIC/src/utilities/pickling.py
+GMIC/src/utilities/reading_images.py
+GMIC/src/utilities/saving_images.py

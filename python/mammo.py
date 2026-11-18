@@ -36,8 +36,8 @@ BATCH_SIZE = 32
 NUM_EPOCHS = 10
 LR = 1e-4
 NUM_WORKERS = 2
-VAL_FRACTION = 0.15
-TEST_FRACTION = 0.15
+VAL_FRACTION = 0.20
+TEST_FRACTION = 0.20
 NEG_FRACTION = 1.0  # fraction of cancer-free patients kept (lower it to train faster)
 SEED = 0
 

@@ -43,13 +43,33 @@ from torch.optim import lr_scheduler
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from mammo import (BATCH_SIZE, EVAL_TRANSFORM, LR, NUM_EPOCHS, NUM_WORKERS,
-                   TRAIN_TRANSFORM, MammoDataset, _make_loader, _run_epoch,
-                   build_resnet, device, load_rsna_table)
+from mammo import (
+    BATCH_SIZE,
+    EVAL_TRANSFORM,
+    LR,
+    NUM_EPOCHS,
+    NUM_WORKERS,
+    TRAIN_TRANSFORM,
+    MammoDataset,
+    _make_loader,
+    _run_epoch,
+    build_resnet,
+    device,
+    load_rsna_table,
+)
 
 N_RUNS = 10
-THRESHOLDS = (100, 90, 80, 70, 60, 50)  # x, in % of validation images on which a channel is silent
-CONSENSUS = 0.5  # a channel is dropped if dead in at least this fraction of baseline runs
+THRESHOLDS = (
+    100,
+    90,
+    80,
+    70,
+    60,
+    50,
+)  # x, in % of validation images on which a channel is silent
+CONSENSUS = (
+    0.5  # a channel is dropped if dead in at least this fraction of baseline runs
+)
 RESULTS_DIR = "results/pruning"
 ARM_COLORS = {"baseline": "tab:grey", "dead": "tab:red", "random": "tab:blue"}
 
@@ -62,7 +82,9 @@ class ReluCalls:
 
     def __init__(self, model, fn):
         self.count = defaultdict(int)
-        self.handles = [model.register_forward_pre_hook(lambda module, input: self.count.clear())]
+        self.handles = [
+            model.register_forward_pre_hook(lambda module, input: self.count.clear())
+        ]
         for name, module in model.named_modules():
             if isinstance(module, nn.ReLU):
                 self.handles.append(module.register_forward_hook(self._hook(name, fn)))
@@ -71,6 +93,7 @@ class ReluCalls:
         def hook(module, input, output):
             self.count[name] += 1
             return fn(f"{name}#{self.count[name]}", output)
+
         return hook
 
     def remove(self):
@@ -90,6 +113,7 @@ def make_masker(dropped):
             m[dropped[key]] = 0
             masks[key] = m.view(1, -1, *[1] * (output.dim() - 2))
         return output * masks[key]
+
     return mask
 
 
@@ -116,23 +140,33 @@ def silent_counts(model, loader):
     calls.remove()
 
     n_dead = sum(int((s == n_images).sum()) for s in silent.values())
-    print(f"{n_dead} channels silent on all {n_images} images "
-          f"(out of {sum(s.numel() for s in silent.values())})")
+    print(
+        f"{n_dead} channels silent on all {n_images} images "
+        f"(out of {sum(s.numel() for s in silent.values())})"
+    )
     return {key: s.tolist() for key, s in silent.items()}, n_images
 
 
 def build_loaders(df, batch_size=BATCH_SIZE, num_workers=NUM_WORKERS):
     """Loaders of one run, rebuilt for each run so that its seed fixes the data
     order and the augmentations."""
+
     def dataset(split, transform):
         part = df[df["split"] == split]
         return MammoDataset(part["path"], part["cancer"], transform)
 
     return {
-        "train": _make_loader(dataset("train", TRAIN_TRANSFORM), batch_size, True, num_workers),
-        "val": _make_loader(dataset("val", EVAL_TRANSFORM), batch_size, False, num_workers),
-        "test": DataLoader(dataset("test", EVAL_TRANSFORM), batch_size=batch_size,
-                           num_workers=num_workers),
+        "train": _make_loader(
+            dataset("train", TRAIN_TRANSFORM), batch_size, True, num_workers
+        ),
+        "val": _make_loader(
+            dataset("val", EVAL_TRANSFORM), batch_size, False, num_workers
+        ),
+        "test": DataLoader(
+            dataset("test", EVAL_TRANSFORM),
+            batch_size=batch_size,
+            num_workers=num_workers,
+        ),
     }
 
 
@@ -152,7 +186,9 @@ def train_run(seed, loaders, dropped=None, num_epochs=NUM_EPOCHS, lr=LR):
     labels = torch.tensor(loaders["train"].dataset.labels, dtype=torch.float32)
     pos_weight = ((1 - labels).sum() / labels.sum()).item()
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
-    scheduler = lr_scheduler.ReduceLROnPlateau(optimizer, mode="min", factor=0.1, patience=2)
+    scheduler = lr_scheduler.ReduceLROnPlateau(
+        optimizer, mode="min", factor=0.1, patience=2
+    )
 
     best_loss, best_epoch, best_state, history = float("inf"), None, None, []
     for epoch in range(num_epochs):
@@ -163,19 +199,30 @@ def train_run(seed, loaders, dropped=None, num_epochs=NUM_EPOCHS, lr=LR):
         history.append({"epoch": epoch + 1, "train": train, "val": val})
 
         for name, m in (("Train", train), ("Val", val)):
-            print(f"{name:5s} loss {m['loss']:.4f} | positives {m['loss_pos']:.4f} "
-                  f"| negatives {m['loss_neg']:.4f} | AUC {m['auc']:.3f}")
+            print(
+                f"{name:5s} loss {m['loss']:.4f} | positives {m['loss_pos']:.4f} "
+                f"| negatives {m['loss_neg']:.4f} | AUC {m['auc']:.3f}"
+            )
 
         if val["loss"] < best_loss:
             best_loss, best_epoch = val["loss"], epoch + 1
-            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+            best_state = {
+                k: v.detach().cpu().clone() for k, v in model.state_dict().items()
+            }
 
     model.load_state_dict(best_state)
     test = _run_epoch(model, loaders["test"], pos_weight)
     if calls is not None:
         calls.remove()
-    print(f"\nBest epoch {best_epoch} (val loss {best_loss:.4f}) → test AUC {test['auc']:.4f}")
-    return model, {"seed": seed, "best_epoch": best_epoch, "history": history, "test": test}
+    print(
+        f"\nBest epoch {best_epoch} (val loss {best_loss:.4f}) → test AUC {test['auc']:.4f}"
+    )
+    return model, {
+        "seed": seed,
+        "best_epoch": best_epoch,
+        "history": history,
+        "test": test,
+    }
 
 
 def run_once(arm, seed, df, dropped, results_dir, num_epochs, measure_silent=False):
@@ -190,7 +237,9 @@ def run_once(arm, seed, df, dropped, results_dir, num_epochs, measure_silent=Fal
     model, result = train_run(seed, loaders, dropped, num_epochs)
     result["dropped"] = dropped or {}
     if measure_silent:
-        result["silent_images"], result["n_images"] = silent_counts(model, loaders["val"])
+        result["silent_images"], result["n_images"] = silent_counts(
+            model, loaders["val"]
+        )
 
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as f:
@@ -199,7 +248,9 @@ def run_once(arm, seed, df, dropped, results_dir, num_epochs, measure_silent=Fal
 
 def load_results(arm, results_dir=RESULTS_DIR):
     """Saved runs of one arm, sorted by seed."""
-    paths = sorted(Path(results_dir, arm).glob("seed*.json"), key=lambda p: int(p.stem[4:]))
+    paths = sorted(
+        Path(results_dir, arm).glob("seed*.json"), key=lambda p: int(p.stem[4:])
+    )
     runs = []
     for path in paths:
         with open(path) as f:
@@ -211,41 +262,66 @@ def consensus_dead(baseline, threshold=100, consensus=CONSENSUS, verbose=True):
     """Per ReLU call site, the channels silent on at least `threshold`% of the
     validation images in at least `consensus` of the baseline runs."""
     if "silent_images" not in baseline[0]:
-        raise ValueError("Baseline runs from a previous version of this script: "
-                         "delete the results folder and rerun.")
+        raise ValueError(
+            "Baseline runs from a previous version of this script: "
+            "delete the results folder and rerun."
+        )
     needed = int(np.ceil(consensus * len(baseline)))
     counts = defaultdict(Counter)
     for run in baseline:
         n = run["n_images"]
         for key, silent in run["silent_images"].items():
-            counts[key].update(c for c, k in enumerate(silent) if 100 * k >= threshold * n)
+            counts[key].update(
+                c for c, k in enumerate(silent) if 100 * k >= threshold * n
+            )
 
-    n_channels = {key: len(silent) for key, silent in baseline[0]["silent_images"].items()}
-    dropped = {key: sorted(c for c, k in counts[key].items() if k >= needed) for key in n_channels}
+    n_channels = {
+        key: len(silent) for key, silent in baseline[0]["silent_images"].items()
+    }
+    dropped = {
+        key: sorted(c for c, k in counts[key].items() if k >= needed)
+        for key in n_channels
+    }
     dropped = {key: channels for key, channels in dropped.items() if channels}
 
     if verbose:
         frequency = Counter(k for site in counts.values() for k in site.values())
-        print(f"x = {threshold}%: channels dead in k of the {len(baseline)} baseline runs: "
-              + ", ".join(f"k={k}: {frequency[k]}" for k in range(1, len(baseline) + 1)))
-        print(f"  dropped (k >= {needed}): {sum(len(c) for c in dropped.values())} channels "
-              f"at {len(dropped)} ReLU call sites")
+        print(
+            f"x = {threshold}%: channels dead in k of the {len(baseline)} baseline runs: "
+            + ", ".join(f"k={k}: {frequency[k]}" for k in range(1, len(baseline) + 1))
+        )
+        print(
+            f"  dropped (k >= {needed}): {sum(len(c) for c in dropped.values())} channels "
+            f"at {len(dropped)} ReLU call sites"
+        )
     return dropped, n_channels
 
 
 def random_channels(dropped, n_channels, seed, threshold):
     """As many channels as `dropped` at each ReLU call site, drawn at random."""
     rng = np.random.default_rng([seed, threshold])
-    return {key: sorted(rng.choice(n_channels[key], size=len(channels), replace=False).tolist())
-            for key, channels in dropped.items()}
+    return {
+        key: sorted(
+            rng.choice(n_channels[key], size=len(channels), replace=False).tolist()
+        )
+        for key, channels in dropped.items()
+    }
 
 
-def run_experiment(n_runs=N_RUNS, n_pruned_runs=N_RUNS, num_epochs=NUM_EPOCHS,
-                   thresholds=THRESHOLDS, consensus=CONSENSUS, results_dir=RESULTS_DIR):
+def run_experiment(
+    n_runs=N_RUNS,
+    n_pruned_runs=N_RUNS,
+    num_epochs=NUM_EPOCHS,
+    thresholds=THRESHOLDS,
+    consensus=CONSENSUS,
+    results_dir=RESULTS_DIR,
+):
     df = load_rsna_table()
 
     for seed in range(n_runs):
-        run_once("baseline", seed, df, None, results_dir, num_epochs, measure_silent=True)
+        run_once(
+            "baseline", seed, df, None, results_dir, num_epochs, measure_silent=True
+        )
 
     baseline = load_results("baseline", results_dir)
     masks = {}
@@ -262,8 +338,14 @@ def run_experiment(n_runs=N_RUNS, n_pruned_runs=N_RUNS, num_epochs=NUM_EPOCHS,
     for seed in range(n_pruned_runs):
         for x, (dropped, n_channels) in masks.items():
             run_once(f"dead_{x}", seed, df, dropped, results_dir, num_epochs)
-            run_once(f"random_{x}", seed, df, random_channels(dropped, n_channels, seed, x),
-                     results_dir, num_epochs)
+            run_once(
+                f"random_{x}",
+                seed,
+                df,
+                random_channels(dropped, n_channels, seed, x),
+                results_dir,
+                num_epochs,
+            )
 
     print(summarize(results_dir))
     print(paired_differences(results_dir))
@@ -271,28 +353,34 @@ def run_experiment(n_runs=N_RUNS, n_pruned_runs=N_RUNS, num_epochs=NUM_EPOCHS,
 
 def thresholds_done(results_dir=RESULTS_DIR):
     """Thresholds x with at least one saved run, from 100 down."""
-    return sorted((int(p.name[5:]) for p in Path(results_dir).glob("dead_*")), reverse=True)
+    return sorted(
+        (int(p.name[5:]) for p in Path(results_dir).glob("dead_*")), reverse=True
+    )
 
 
 def summarize(results_dir=RESULTS_DIR):
     """Test AUC of each arm over its runs."""
-    arms = ["baseline"] + [f"{a}_{x}" for x in thresholds_done(results_dir) for a in ("dead", "random")]
+    arms = ["baseline"] + [
+        f"{a}_{x}" for x in thresholds_done(results_dir) for a in ("dead", "random")
+    ]
     rows = []
     for arm in arms:
         runs = load_results(arm, results_dir)
         if not runs:
             continue
         aucs = np.array([r["test"]["auc"] for r in runs])
-        rows.append({
-            "arm": arm,
-            "runs": len(aucs),
-            "channels dropped": sum(len(c) for c in runs[0]["dropped"].values()),
-            "test AUC mean": aucs.mean(),
-            "test AUC std": aucs.std(ddof=1) if len(aucs) > 1 else np.nan,
-            "min": aucs.min(),
-            "max": aucs.max(),
-            "best epoch (mean)": np.mean([r["best_epoch"] for r in runs]),
-        })
+        rows.append(
+            {
+                "arm": arm,
+                "runs": len(aucs),
+                "channels dropped": sum(len(c) for c in runs[0]["dropped"].values()),
+                "test AUC mean": aucs.mean(),
+                "test AUC std": aucs.std(ddof=1) if len(aucs) > 1 else np.nan,
+                "min": aucs.min(),
+                "max": aucs.max(),
+                "best epoch (mean)": np.mean([r["best_epoch"] for r in runs]),
+            }
+        )
     return pd.DataFrame(rows).set_index("arm").round(4)
 
 
@@ -300,15 +388,24 @@ def paired_differences(results_dir=RESULTS_DIR):
     """Per threshold, test AUC differences between arms over the seeds they
     share (same seed, same test split): mean, std, and number of seeds where
     the first arm is higher."""
-    baseline = {r["seed"]: r["test"]["auc"] for r in load_results("baseline", results_dir)}
+    baseline = {
+        r["seed"]: r["test"]["auc"] for r in load_results("baseline", results_dir)
+    }
     rows = []
     for x in thresholds_done(results_dir):
-        dead = {r["seed"]: r["test"]["auc"] for r in load_results(f"dead_{x}", results_dir)}
-        rand = {r["seed"]: r["test"]["auc"] for r in load_results(f"random_{x}", results_dir)}
+        dead = {
+            r["seed"]: r["test"]["auc"] for r in load_results(f"dead_{x}", results_dir)
+        }
+        rand = {
+            r["seed"]: r["test"]["auc"]
+            for r in load_results(f"random_{x}", results_dir)
+        }
         row = {"x (%)": x}
-        for name, a, b in (("dead - baseline", dead, baseline),
-                           ("random - baseline", rand, baseline),
-                           ("dead - random", dead, rand)):
+        for name, a, b in (
+            ("dead - baseline", dead, baseline),
+            ("random - baseline", rand, baseline),
+            ("dead - random", dead, rand),
+        ):
             seeds = sorted(a.keys() & b.keys())
             diff = np.array([a[s] - b[s] for s in seeds])
             row[f"{name} mean"] = diff.mean() if len(diff) else np.nan
@@ -325,7 +422,13 @@ def dropped_table(thresholds=THRESHOLDS, consensus=CONSENSUS, results_dir=RESULT
     for x in thresholds:
         dropped, n_channels = consensus_dead(baseline, x, consensus, verbose=False)
         table[f"x={x}%"] = {key: len(c) for key, c in dropped.items()}
-    df = pd.DataFrame(table).reindex(list(n_channels)).dropna(how="all").fillna(0).astype(int)
+    df = (
+        pd.DataFrame(table)
+        .reindex(list(n_channels))
+        .dropna(how="all")
+        .fillna(0)
+        .astype(int)
+    )
     df.insert(0, "channels", [n_channels[key] for key in df.index])
     df.loc["total"] = df.sum()
     return df
@@ -335,37 +438,63 @@ def plot_auc_vs_threshold(results_dir=RESULTS_DIR):
     """Test AUC (mean ± std over runs) of the dead and random arms against x,
     with the baseline as a band; and the paired difference dead - random."""
     xs = thresholds_done(results_dir)
-    baseline = np.array([r["test"]["auc"] for r in load_results("baseline", results_dir)])
+    baseline = np.array(
+        [r["test"]["auc"] for r in load_results("baseline", results_dir)]
+    )
     diffs = paired_differences(results_dir)
     labels = []
     fig, axes = plt.subplots(1, 2, figsize=(12, 4))
 
-    axes[0].axhspan(baseline.mean() - baseline.std(), baseline.mean() + baseline.std(),
-                    color=ARM_COLORS["baseline"], alpha=0.2)
+    axes[0].axhspan(
+        baseline.mean() - baseline.std(),
+        baseline.mean() + baseline.std(),
+        color=ARM_COLORS["baseline"],
+        alpha=0.2,
+    )
     axes[0].axhline(baseline.mean(), color=ARM_COLORS["baseline"], label="baseline")
     for arm, offset in (("dead", -0.15), ("random", 0.15)):
         means, stds = [], []
         for x in xs:
-            aucs = np.array([r["test"]["auc"] for r in load_results(f"{arm}_{x}", results_dir)])
+            aucs = np.array(
+                [r["test"]["auc"] for r in load_results(f"{arm}_{x}", results_dir)]
+            )
             means.append(aucs.mean())
             stds.append(aucs.std())
-        axes[0].errorbar(np.arange(len(xs)) + offset, means, yerr=stds, fmt="o",
-                         color=ARM_COLORS[arm], capsize=3, label=arm)
+        axes[0].errorbar(
+            np.arange(len(xs)) + offset,
+            means,
+            yerr=stds,
+            fmt="o",
+            color=ARM_COLORS[arm],
+            capsize=3,
+            label=arm,
+        )
     axes[0].set_ylabel("Test AUC")
     axes[0].legend()
 
     axes[1].axhline(0, color="black", linewidth=0.8)
-    axes[1].errorbar(np.arange(len(xs)), diffs["dead - random mean"], yerr=diffs["dead - random std"],
-                     fmt="o", color="black", capsize=3)
+    axes[1].errorbar(
+        np.arange(len(xs)),
+        diffs["dead - random mean"],
+        yerr=diffs["dead - random std"],
+        fmt="o",
+        color="black",
+        capsize=3,
+    )
     axes[1].set_ylabel("Test AUC, dead - random (paired)")
 
     for x in xs:
-        n = sum(len(c) for c in load_results(f"dead_{x}", results_dir)[0]["dropped"].values())
+        n = sum(
+            len(c)
+            for c in load_results(f"dead_{x}", results_dir)[0]["dropped"].values()
+        )
         labels.append(f"{x}%\n({n} ch.)")
     for ax in axes:
         ax.set_xticks(np.arange(len(xs)))
         ax.set_xticklabels(labels)
-        ax.set_xlabel("x: silent on at least x% of validation images (channels dropped)")
+        ax.set_xlabel(
+            "x: silent on at least x% of validation images (channels dropped)"
+        )
     fig.tight_layout()
     plt.close(fig)
     return fig
@@ -375,8 +504,16 @@ def plot_learning_curves(threshold, results_dir=RESULTS_DIR):
     """For one threshold x, mean ± std over runs of the baseline, dead_x and
     random_x arms: weighted loss, loss on positives and AUC, on the training
     (dashed) and validation (solid) splits."""
-    panels = [("loss", "Loss (weighted BCE)"), ("loss_pos", "Loss on positives"), ("auc", "AUC")]
-    arms = {"baseline": "baseline", "dead": f"dead_{threshold}", "random": f"random_{threshold}"}
+    panels = [
+        ("loss", "Loss (weighted BCE)"),
+        ("loss_pos", "Loss on positives"),
+        ("auc", "AUC"),
+    ]
+    arms = {
+        "baseline": "baseline",
+        "dead": f"dead_{threshold}",
+        "random": f"random_{threshold}",
+    }
     fig, axes = plt.subplots(1, 3, figsize=(15, 4))
 
     for (metric, title), ax in zip(panels, axes):
@@ -385,11 +522,21 @@ def plot_learning_curves(threshold, results_dir=RESULTS_DIR):
             if not runs:
                 continue
             for split, style in (("train", "--"), ("val", "-")):
-                curves = np.array([[h[split][metric] for h in r["history"]] for r in runs])
+                curves = np.array(
+                    [[h[split][metric] for h in r["history"]] for r in runs]
+                )
                 epochs = np.arange(1, curves.shape[1] + 1)
                 mean, std = curves.mean(axis=0), curves.std(axis=0)
-                ax.plot(epochs, mean, style, color=ARM_COLORS[kind], label=f"{arm} ({split})")
-                ax.fill_between(epochs, mean - std, mean + std, color=ARM_COLORS[kind], alpha=0.15)
+                ax.plot(
+                    epochs,
+                    mean,
+                    style,
+                    color=ARM_COLORS[kind],
+                    label=f"{arm} ({split})",
+                )
+                ax.fill_between(
+                    epochs, mean - std, mean + std, color=ARM_COLORS[kind], alpha=0.15
+                )
         ax.set_title(title)
         ax.set_xlabel("Epoch")
 
@@ -403,12 +550,22 @@ def plot_learning_curves(threshold, results_dir=RESULTS_DIR):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=N_RUNS, help="baseline runs")
-    parser.add_argument("--pruned-runs", type=int, default=None,
-                        help="runs per dead/random arm (default: --runs)")
+    parser.add_argument(
+        "--pruned-runs",
+        type=int,
+        default=None,
+        help="runs per dead/random arm (default: --runs)",
+    )
     parser.add_argument("--epochs", type=int, default=NUM_EPOCHS)
     parser.add_argument("--thresholds", type=int, nargs="+", default=list(THRESHOLDS))
     parser.add_argument("--consensus", type=float, default=CONSENSUS)
     parser.add_argument("--results", default=RESULTS_DIR)
     args = parser.parse_args()
-    run_experiment(args.runs, args.pruned_runs or args.runs, args.epochs,
-                   args.thresholds, args.consensus, args.results)
+    run_experiment(
+        args.runs,
+        args.pruned_runs or args.runs,
+        args.epochs,
+        args.thresholds,
+        args.consensus,
+        args.results,
+    )

@@ -43,7 +43,7 @@ from torch.optim import lr_scheduler
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from mammo import (
+from python.mammo import (
     BATCH_SIZE,
     EVAL_TRANSFORM,
     LR,
@@ -568,4 +568,69 @@ if __name__ == "__main__":
         args.thresholds,
         args.consensus,
         args.results,
+    )
+
+
+def dead_weights(model, dropped):
+    """Parameters of a torchvision ResNet that no longer affect the output when
+    the channels in `dropped` ({ReLU key: [channels]}) are zeroed, each counted
+    once. Returns (n_dead, n_total)."""
+    dead = {
+        n: torch.zeros_like(p, dtype=torch.bool) for n, p in model.named_parameters()
+    }
+    fc = next(
+        f"fc.{n}".rstrip(".")
+        for n, m in model.fc.named_modules()
+        if isinstance(m, nn.Linear)
+    )
+    blocks = [
+        f"layer{i}.{j}"
+        for i in range(1, 5)
+        for j in range(len(getattr(model, f"layer{i}")))
+    ]
+    has_ds = {b: model.get_submodule(b).downsample is not None for b in blocks}
+
+    def outputs(layer, ch):  # filter / BN entries producing channel ch
+        for p in ("weight", "bias"):
+            if f"{layer}.{p}" in dead:
+                dead[f"{layer}.{p}"][ch] = True
+
+    def inputs(layer, ch):  # weights reading channel ch
+        dead[f"{layer}.weight"][:, ch] = True
+
+    def readers(k, ch):  # consumers of residual-stream channel ch entering block k
+        if k == len(blocks):
+            inputs(fc, ch)
+        else:
+            inputs(f"{blocks[k]}.conv1", ch)
+            if has_ds[blocks[k]]:
+                inputs(f"{blocks[k]}.downsample.0", ch)
+
+    for key, channels in dropped.items():
+        site, call = key.split("#")
+        ch = torch.as_tensor(channels, dtype=torch.long)
+        if site == "relu":  # stem
+            outputs("conv1", ch)
+            outputs("bn1", ch)
+            readers(0, ch)
+            continue
+        b = site.removesuffix(".relu")
+        if call == "1":
+            outputs(f"{b}.conv1", ch)
+            outputs(f"{b}.bn1", ch)
+            inputs(f"{b}.conv2", ch)
+        elif call == "2":
+            outputs(f"{b}.conv2", ch)
+            outputs(f"{b}.bn2", ch)
+            inputs(f"{b}.conv3", ch)
+        else:  # block output, after the add
+            outputs(f"{b}.conv3", ch)
+            outputs(f"{b}.bn3", ch)
+            if has_ds[b]:
+                outputs(f"{b}.downsample.0", ch)
+                outputs(f"{b}.downsample.1", ch)
+            readers(blocks.index(b) + 1, ch)
+
+    return sum(int(m.sum()) for m in dead.values()), sum(
+        m.numel() for m in dead.values()
     )

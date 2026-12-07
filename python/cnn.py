@@ -1,7 +1,4 @@
-"""
-SmallCNN model definition, CIFAR-10 binary data loading, and
-training/loading utilities.
-"""
+"""SmallCNN on CIFAR-10 cats vs. dogs: model, data, training and loading."""
 
 import os
 
@@ -10,13 +7,13 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torchvision
 import torchvision.transforms as transforms
-from torch.utils.data import DataLoader, Dataset, Subset
 from torch.optim import lr_scheduler
+from torch.utils.data import DataLoader, Subset
 from tqdm import tqdm
 
-CLASS_A = 3  # cat
-CLASS_B = 5  # dog
-
+CLASS_A = 3  # cat, label 0
+CLASS_B = 5  # dog, label 1
+LABELS = {CLASS_A: 0, CLASS_B: 1}
 BATCH_SIZE = 64
 NUM_EPOCHS = 10
 LR = 1e-4
@@ -25,14 +22,7 @@ NUM_WORKERS = 2
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-TRANSFORM = transforms.Compose(
-    [
-        transforms.ToTensor(),  # Convert image (= pixel array [0:255]) to tensor [0:1]
-        transforms.Normalize(
-            (0.5, 0.5, 0.5), (0.5, 0.5, 0.5)
-        ),  # Center values around 0, i.e. [-1:1], for more stable training
-    ]
-)
+TRANSFORM = transforms.Compose([transforms.ToTensor(), transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))])
 
 
 class SmallCNN(nn.Module):
@@ -55,99 +45,40 @@ class SmallCNN(nn.Module):
         return x
 
 
-class ThreeSubset(Dataset):
-    """Wraps a Subset restricted to two classes and relabels: ca → 0, cb → 1.
-    Defined at module level so DataLoader workers can pickle it
-    (required on Windows, where workers are started with 'spawn')."""
-
-    def __init__(self, subset, ca, cb):
-        self.subset = subset
-        self.ca = ca
-        self.cb = cb
-
-    def __len__(self):
-        return len(self.subset)
-
-    def __getitem__(self, idx):
-        img, label = self.subset[idx]
-        new_label = 0 if label == self.ca else 1
-        return img, new_label
-
-
-def filter_two_classes(dataset, class_a, class_b):
-    """
-    Keep only the examples belonging to class_a or class_b,
-    and relabel: class_a → 0, class_b → 1
-    """
-    # Read labels from dataset.targets rather than iterating the dataset:
-    # avoids decoding and transforming every image just to get its label.
-    indices = [
-        i for i, label in enumerate(dataset.targets) if label in (class_a, class_b)
-    ]
-    return ThreeSubset(Subset(dataset, indices), class_a, class_b)
-
-
-def _load_split(train):
-    """Downloads CIFAR-10 (if needed) and returns the requested split
-    filtered to the two binary classes (cats vs. dogs)."""
+def cifar_split(train):
+    """The CIFAR-10 training or test split (downloaded if needed), restricted to CLASS_A and CLASS_B relabelled 0 and 1."""
     full = torchvision.datasets.CIFAR10(
-        root="./data", train=train, download=True, transform=TRANSFORM
+        root="./data", train=train, download=True, transform=TRANSFORM, target_transform=LABELS.get
     )
-    return filter_two_classes(full, CLASS_A, CLASS_B)
+    return Subset(full, [i for i, label in enumerate(full.targets) if label in LABELS])
 
 
-def _make_loader(dataset, batch_size, shuffle, num_workers):
-    # persistent_workers: workers are spawned once instead of at every
-    # iteration (each spawn re-imports torch on Windows, which is slow).
+def make_loader(dataset, shuffle, batch_size=BATCH_SIZE, num_workers=NUM_WORKERS):
     return DataLoader(
-        dataset,
-        batch_size=batch_size,
-        shuffle=shuffle,
-        num_workers=num_workers,
-        persistent_workers=num_workers > 0,
+        dataset, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers, persistent_workers=num_workers > 0
     )
-
-
-def _build_loaders(batch_size=BATCH_SIZE, num_workers=NUM_WORKERS):
-    """Returns (train_loader, val_loader) filtered to the two binary classes."""
-    train_dataset = _load_split(train=True)
-    test_dataset = _load_split(train=False)
-
-    train_loader = _make_loader(train_dataset, batch_size, True, num_workers)
-    val_loader = _make_loader(test_dataset, batch_size, False, num_workers)
-
-    print(f"Training examples: {len(train_dataset)}")
-    print(f"Test examples    : {len(test_dataset)}")
-
-    return train_loader, val_loader
 
 
 def get_cifar_10(batch_size=BATCH_SIZE, num_workers=NUM_WORKERS):
-    """Returns the DataLoader used for visualization (test split,
-    filtered to cats vs. dogs). Only the test split is loaded."""
-    test_dataset = _load_split(train=False)
+    """DataLoader of the test split, in order: the data of the visualization."""
+    test_dataset = cifar_split(train=False)
     print(f"Test examples    : {len(test_dataset)}")
-    return _make_loader(test_dataset, batch_size, False, num_workers)
+    return make_loader(test_dataset, False, batch_size, num_workers)
 
 
 def train_cnn(train_loader, val_loader, num_epochs=NUM_EPOCHS, lr=LR):
-    """Trains a SmallCNN from scratch and returns it."""
+    """Trains a SmallCNN from scratch (cross-entropy, Adam, learning rate divided by 10 when the accuracy on
+    val_loader stalls for 2 epochs) and returns it."""
     cnn = SmallCNN().to(device)
     print(cnn)
-
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(cnn.parameters(), lr=lr)
-    scheduler = lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode="max", factor=0.1, patience=2
-    )
+    scheduler = lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", factor=0.1, patience=2)
 
     for epoch in range(num_epochs):
         cnn.train()
-        running_loss = 0
-        correct = 0
-        total = 0
-
-        print(f"\nTRAINING EPOCH", epoch)
+        running_loss = correct = total = 0
+        print("\nTRAINING EPOCH", epoch)
         for images, labels in tqdm(train_loader):
             images, labels = images.to(device), labels.to(device)
             optimizer.zero_grad()
@@ -156,32 +87,21 @@ def train_cnn(train_loader, val_loader, num_epochs=NUM_EPOCHS, lr=LR):
             loss.backward()
             optimizer.step()
             running_loss += loss.item()
-
-            _, predicted = torch.max(outputs, 1)
             total += labels.size(0)
-            correct += (predicted == labels).sum().item()
-
-        print(
-            f"Epoch [{epoch+1}/{num_epochs}], Loss: {running_loss/len(train_loader):.4f}"
-        )
+            correct += (outputs.argmax(1) == labels).sum().item()
+        print(f"Epoch [{epoch+1}/{num_epochs}], Loss: {running_loss/len(train_loader):.4f}")
         print(f"Train Accuracy: {100 * correct / total:.2f}%")
 
         cnn.eval()
-        correct = 0
-        total = 0
+        correct = total = 0
         print("TESTING")
-        c = 0
         with torch.no_grad():
-            for images, labels in val_loader:
-                if c == N_test:
+            for batch, (images, labels) in enumerate(val_loader):
+                if batch == N_test:
                     break
                 images, labels = images.to(device), labels.to(device)
-                outputs = cnn(images)
-                _, predicted = torch.max(outputs, 1)
                 total += labels.size(0)
-                correct += (predicted == labels).sum().item()
-                c += 1
-
+                correct += (cnn(images).argmax(1) == labels).sum().item()
         print(f"Test Accuracy: {100 * correct / total:.2f}%")
         scheduler.step(100 * correct / total)
 
@@ -190,11 +110,8 @@ def train_cnn(train_loader, val_loader, num_epochs=NUM_EPOCHS, lr=LR):
 
 
 def load_cnn(weights, train_loader=None, val_loader=None):
-    """
-    Loads a SmallCNN from `weights` if that file already exists.
-    Otherwise, trains a new one from scratch (downloading CIFAR-10 if
-    needed) and saves the result to `weights`.
-    """
+    """Loads a SmallCNN from the weights file if it exists, else trains one (on the training split, the test split
+    as validation) and saves it there."""
     if os.path.exists(weights):
         cnn = SmallCNN().to(device)
         cnn.load_state_dict(torch.load(weights, map_location=device))
@@ -203,14 +120,15 @@ def load_cnn(weights, train_loader=None, val_loader=None):
         return cnn
 
     if train_loader is None or val_loader is None:
-        train_loader, val_loader = _build_loaders()
+        train_dataset, test_dataset = cifar_split(train=True), cifar_split(train=False)
+        train_loader = make_loader(train_dataset, True)
+        val_loader = make_loader(test_dataset, False)
+        print(f"Training examples: {len(train_dataset)}")
+        print(f"Test examples    : {len(test_dataset)}")
 
     cnn = train_cnn(train_loader, val_loader)
-
-    weights_dir = os.path.dirname(weights)
-    if weights_dir:
-        os.makedirs(weights_dir, exist_ok=True)
+    if os.path.dirname(weights):
+        os.makedirs(os.path.dirname(weights), exist_ok=True)
     torch.save(cnn.state_dict(), weights)
     print(f"Weights saved to {weights}")
-
     return cnn

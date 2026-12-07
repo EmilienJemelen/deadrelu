@@ -1,0 +1,266 @@
+<div class="dnv" id="__DNV__">
+<style>
+#__DNV__ { position: relative; color-scheme: light; font: 12px/1.4 system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  color: #191919; background: #ffffff; border: 1px solid rgba(11,11,11,0.10); border-radius: 8px; padding: 10px 12px 12px; max-width: 100%; box-sizing: border-box; }
+#__DNV__ * { box-sizing: border-box; }
+#__DNV__ .dnv-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; margin-bottom: 6px; }
+#__DNV__ .dnv-title { font-size: 13px; }
+#__DNV__ .dnv-muted, #__DNV__ .dnv-stat { color: #666666; }
+#__DNV__ .dnv-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; color: #666666; font-size: 11px; margin-left: auto; }
+#__DNV__ .dnv-key { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+#__DNV__ .dnv-key i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(11,11,11,0.18); display: inline-block; }
+#__DNV__ .dnv-strip { display: flex; gap: 6px; margin: 4px 0 8px; }
+#__DNV__ .dnv-axis { display: flex; flex-direction: column; justify-content: space-between; height: 56px; font-size: 10px; color: #666666; text-align: right; font-variant-numeric: tabular-nums; }
+#__DNV__ .dnv-groups { display: flex; gap: 8px; flex: 1 1 auto; min-width: 0; }
+#__DNV__ .dnv-group { min-width: 0; }
+#__DNV__ .dnv-bars { display: flex; gap: 2px; height: 56px; border-bottom: 1px solid #c2c2c2; }
+#__DNV__ .dnv-bar { flex: 1 1 0; min-width: 1px; height: 100%; display: flex; align-items: flex-end; cursor: pointer; border-radius: 2px; }
+#__DNV__ .dnv-bar:hover, #__DNV__ .dnv-bar.on { background: #eef3fc; }
+#__DNV__ .dnv-bar.on { box-shadow: inset 0 0 0 1px #257de0; }
+#__DNV__ .dnv-bar i { display: block; width: 100%; border-radius: 3px 3px 0 0; }
+#__DNV__ .dnv-bar i.dnv-tick { height: 3px; border-radius: 1px; }
+#__DNV__ .dnv-glabel { font-size: 10px; color: #666666; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 2px; }
+#__DNV__ .dnv-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; }
+#__DNV__ .dnv-find { width: 220px; font: inherit; padding: 3px 8px; border: 1px solid #c9d1d9; border-radius: 6px; background: #fff; color: inherit; }
+#__DNV__ .dnv-find.miss { border-color: #dc3c3d; }
+#__DNV__ .dnv-btns { display: inline-flex; }
+#__DNV__ .dnv-btns button { font: inherit; min-width: 30px; padding: 3px 8px; border: 1px solid #c9d1d9; background: #fff; color: inherit; cursor: pointer; margin-left: -1px; }
+#__DNV__ .dnv-btns button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+#__DNV__ .dnv-btns button:last-child { border-radius: 0 6px 6px 0; }
+#__DNV__ .dnv-btns button:hover { background: #f3f4f6; }
+#__DNV__ .dnv-zoom { color: #666666; font-variant-numeric: tabular-nums; min-width: 38px; }
+#__DNV__ .dnv-info { color: #666666; flex: 1 1 240px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#__DNV__ .dnv-view { overflow: auto; border: 1px solid #e7e7e7; border-radius: 6px; background: #ffffff; resize: vertical; min-height: 160px; cursor: grab; user-select: none; outline: none; }
+#__DNV__ .dnv-view.dnv-grab { cursor: grabbing; }
+#__DNV__ .dnv-stage { display: flex; align-items: center; justify-content: center; width: max-content; height: max-content; min-width: 100%; min-height: 100%; padding: 16px; }
+#__DNV__ .dnv-stage svg { display: block; flex: none; }
+#__DNV__ svg g.node { cursor: pointer; }
+#__DNV__ svg g.dnv-sel { filter: drop-shadow(0 0 2px #257de0) drop-shadow(0 0 2px #257de0); }
+#__DNV__ svg g.dnv-flash { animation: __DNV__-flash 1.4s ease-out 2; }
+@keyframes __DNV__-flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+#__DNV__ .dnv-tip { position: absolute; display: none; pointer-events: none; z-index: 10; max-width: 420px; padding: 5px 8px; border-radius: 6px;
+  background: #191919; color: #efefef; font-size: 11.5px; line-height: 1.35; white-space: pre-line; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
+</style>
+__HEADER__
+__STRIP__
+<div class="dnv-tools">
+  <input class="dnv-find" type="search" list="__DNV__-names" spellcheck="false"
+         placeholder="__PLACEHOLDER__" aria-label="Find a layer">
+  <datalist id="__DNV__-names">__OPTIONS__</datalist>
+  <span class="dnv-btns">
+    <button data-act="out" title="Zoom out">&minus;</button><button data-act="in" title="Zoom in">+</button><button data-act="fit" title="Show the whole graph">Fit</button><button data-act="width" title="Fit the width">Width</button><button data-act="one" title="Actual size">1:1</button>
+  </span>
+  <span class="dnv-zoom"></span>
+  <span class="dnv-info">Drag to pan &middot; Ctrl+wheel or double-click to zoom &middot; click a layer for details</span>
+</div>
+<div class="dnv-view" tabindex="0" style="height:__HEIGHT__px"><div class="dnv-stage">__SVG__</div></div>
+<div class="dnv-tip"></div>
+<script>
+(function () {
+  var root = document.getElementById("__DNV__");
+  if (!root || root.getAttribute("data-ready")) return;
+  var view = root.querySelector(".dnv-view");
+  var svg = view.querySelector("svg");
+  if (!svg || !svg.viewBox || !svg.viewBox.baseVal) return;
+  root.setAttribute("data-ready", "1");
+  var data = __DATA__;
+  var tip = root.querySelector(".dnv-tip");
+  var info = root.querySelector(".dnv-info");
+  var zoomText = root.querySelector(".dnv-zoom");
+  var find = root.querySelector(".dnv-find");
+  var hint = info.textContent;
+  var PAD = 16;
+  var W = svg.viewBox.baseVal.width * 4 / 3;
+  var H = svg.viewBox.baseVal.height * 4 / 3;
+  var scale = 1;
+  svg.removeAttribute("width");
+  svg.removeAttribute("height");
+
+  var XL = "http://www.w3.org/1999/xlink";
+  var tips = new Map();
+  svg.querySelectorAll("title").forEach(function (t) { t.remove(); });
+  svg.querySelectorAll("g.node, g.cluster").forEach(function (g) {
+    var a = g.querySelector("a");
+    var t = a && (a.getAttributeNS(XL, "title") || a.getAttribute("title"));
+    if (t) { tips.set(g, t); a.removeAttributeNS(XL, "title"); a.removeAttribute("title"); }
+  });
+
+  var layerByNode = {}, layerByLabel = {}, barByLabel = {};
+  data.layers.forEach(function (l) { layerByNode[l.node] = l; layerByLabel[l.label] = l; });
+  var bars = root.querySelectorAll(".dnv-bar");
+  bars.forEach(function (b) { barByLabel[b.getAttribute("data-l")] = b; });
+  function byId(id) { return id ? svg.querySelector('[id="' + id + '"]') : null; }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  function apply(s) {
+    scale = clamp(s, 0.03, 4);
+    svg.style.width = W * scale + "px";
+    svg.style.height = H * scale + "px";
+    zoomText.textContent = Math.round(scale * 100) + "%";
+  }
+  function fitScale(widthOnly) {
+    var sw = (view.clientWidth - 2 * PAD) / W, sh = (view.clientHeight - 2 * PAD) / H;
+    return widthOnly ? sw : Math.min(sw, sh);
+  }
+  function zoomAt(s, cx, cy) {
+    var r = svg.getBoundingClientRect();
+    var px = (cx - r.left) / r.width, py = (cy - r.top) / r.height;
+    apply(s);
+    var r2 = svg.getBoundingClientRect();
+    view.scrollLeft += r2.left + px * r2.width - cx;
+    view.scrollTop += r2.top + py * r2.height - cy;
+  }
+  function zoomCenter(s) {
+    var v = view.getBoundingClientRect();
+    zoomAt(s, v.left + view.clientWidth / 2, v.top + view.clientHeight / 2);
+  }
+
+  function showTip(text, e) {
+    if (!text) return hideTip();
+    tip.textContent = text;
+    tip.style.display = "block";
+    var rr = root.getBoundingClientRect();
+    var x = e.clientX - rr.left + 14, y = e.clientY - rr.top + 16;
+    if (x + tip.offsetWidth > root.clientWidth) x = Math.max(0, e.clientX - rr.left - tip.offsetWidth - 10);
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  }
+  function hideTip() { tip.style.display = "none"; }
+
+  var selected = null;
+  function select(g) {
+    if (selected) selected.classList.remove("dnv-sel");
+    bars.forEach(function (b) { b.classList.remove("on"); });
+    selected = g;
+    if (!g) { info.textContent = hint; return; }
+    g.classList.add("dnv-sel");
+    var layer = layerByNode[g.id];
+    if (layer && barByLabel[layer.label]) barByLabel[layer.label].classList.add("on");
+    info.textContent = (tips.get(g) || "").replace(/\n/g, " · ");
+  }
+  function focus(g) {
+    if (!g) return;
+    var r = g.getBoundingClientRect(), sr = svg.getBoundingClientRect();
+    var bx = (r.left - sr.left) / scale, by = (r.top - sr.top) / scale;
+    var bw = Math.max(r.width / scale, 1), bh = Math.max(r.height / scale, 1);
+    var fit = Math.min((view.clientWidth - 2 * PAD) / bw, (view.clientHeight - 2 * PAD) / bh);
+    apply(g.classList.contains("cluster") ? Math.min(fit, 1.25) : Math.min(Math.max(scale, 1), fit));
+    var sr2 = svg.getBoundingClientRect(), vr = view.getBoundingClientRect();
+    view.scrollBy({
+      left: sr2.left + (bx + bw / 2) * scale - (vr.left + view.clientWidth / 2),
+      top: sr2.top + (by + bh / 2) * scale - (vr.top + view.clientHeight / 2),
+      behavior: "smooth"
+    });
+    select(g);
+    g.classList.remove("dnv-flash");
+    g.getBoundingClientRect();
+    g.classList.add("dnv-flash");
+  }
+
+  bars.forEach(function (b) {
+    b.addEventListener("mousemove", function (e) { showTip(b.getAttribute("data-t"), e); });
+    b.addEventListener("mouseleave", hideTip);
+    b.addEventListener("click", function () {
+      var l = layerByLabel[b.getAttribute("data-l")];
+      if (l) focus(byId(l.node));
+    });
+  });
+
+  var names = data.layers.map(function (l) { return { key: l.label.toLowerCase(), id: l.node }; })
+    .concat(data.clusters.map(function (c) { return { key: c.name.toLowerCase(), id: c.id }; }));
+  function lookup(q) {
+    q = q.trim().toLowerCase();
+    if (!q) return null;
+    var tests = [function (k) { return k === q; }, function (k) { return k.indexOf(q) === 0; },
+                 function (k) { return k.indexOf(q) >= 0; }];
+    for (var i = 0; i < tests.length; i++) {
+      for (var j = 0; j < names.length; j++) if (tests[i](names[j].key)) return names[j];
+    }
+    return null;
+  }
+  function go() {
+    var hit = lookup(find.value);
+    find.classList.toggle("miss", !hit && find.value.trim() !== "");
+    if (hit) focus(byId(hit.id));
+  }
+  find.addEventListener("keydown", function (e) { e.stopPropagation(); if (e.key === "Enter") go(); });
+  find.addEventListener("change", go);
+
+  svg.addEventListener("mousemove", function (e) {
+    if (drag && drag.moved) return hideTip();
+    var g = e.target.closest("g.node, g.cluster");
+    showTip(g && tips.get(g), e);
+  });
+  svg.addEventListener("mouseleave", hideTip);
+
+  var drag = null;
+  view.addEventListener("pointerdown", function (e) {
+    var vr = view.getBoundingClientRect();
+    if (e.button !== 0 || e.clientX - vr.left > view.clientLeft + view.clientWidth ||
+        e.clientY - vr.top > view.clientTop + view.clientHeight) return;
+    drag = { x: e.clientX, y: e.clientY, l: view.scrollLeft, t: view.scrollTop, id: e.pointerId, moved: false };
+  });
+  view.addEventListener("pointermove", function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) {
+      drag.moved = true;
+      try { view.setPointerCapture(drag.id); } catch (err) {}
+      view.classList.add("dnv-grab");
+      hideTip();
+    }
+    if (drag.moved) { view.scrollLeft = drag.l - dx; view.scrollTop = drag.t - dy; }
+  });
+  function endDrag(e) {
+    if (!drag) return;
+    var d = drag;
+    drag = null;
+    view.classList.remove("dnv-grab");
+    if (d.moved || e.type !== "pointerup") return;
+    var g = e.target.closest && e.target.closest("g.node");
+    var jump = g && /-j\d+-(in|out)$/.exec(g.id);
+    if (jump) {
+      var other = byId(g.id.replace(/(in|out)$/, jump[1] === "in" ? "out" : "in"));
+      if (other) return focus(other);
+    }
+    select(g || null);
+  }
+  view.addEventListener("pointerup", endDrag);
+  view.addEventListener("pointercancel", endDrag);
+
+  view.addEventListener("wheel", function (e) {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    var dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    zoomAt(scale * Math.exp(-clamp(dy, -60, 60) * 0.004), e.clientX, e.clientY);
+  }, { passive: false });
+  view.addEventListener("dblclick", function (e) {
+    e.preventDefault();
+    zoomAt(scale * (e.shiftKey ? 1 / 1.6 : 1.6), e.clientX, e.clientY);
+  });
+  root.querySelectorAll("[data-act]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var act = b.getAttribute("data-act");
+      if (act === "in") zoomCenter(scale * 1.25);
+      else if (act === "out") zoomCenter(scale / 1.25);
+      else if (act === "one") zoomCenter(1);
+      else { apply(fitScale(act === "width")); view.scrollTo(0, 0); }
+    });
+  });
+
+  function init() {
+    if (!view.clientWidth) return false;
+    var fit = fitScale(false);
+    apply(Math.min(fit >= 0.8 ? fit : fitScale(true), 1));
+    var needed = H * scale + 2 * PAD + 2;
+    if (needed < view.clientHeight) view.style.height = needed + "px";
+    view.scrollTo(0, 0);
+    return true;
+  }
+  if (!init() && window.ResizeObserver) {
+    var ro = new ResizeObserver(function () { if (init()) ro.disconnect(); });
+    ro.observe(view);
+  }
+})();
+</script>
+</div>

@@ -29,3 +29,5 @@ GMIC/src/utilities/data_handling.py
 GMIC/src/utilities/pickling.py
 GMIC/src/utilities/reading_images.py
 GMIC/src/utilities/saving_images.py
+
+anytask.venv/

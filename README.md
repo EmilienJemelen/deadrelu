@@ -1,5 +1,3 @@
-[![PyPI](https://img.shields.io/pypi/v/deadrelu)](https://pypi.org/project/deadrelu/)
-
 User-friendly tools to **locate and assess the impact of dead ReLU** in PyTorch networks, i.e. neurons that never activate over a dataset: where they are, how many weights they make useless, and whether a network retrained without them keeps its performance.
 
 | Notebook | Content |
@@ -26,7 +24,7 @@ Graphviz must also be installed on the system (`apt install graphviz` / `brew in
 
 ## Dead-neuron visualization
 
-The visualization is published as the **`deadrelu`** package (`src/deadrelu/`, its PyPI page: `PYPI_README.md`): `pip install deadrelu`, then `from deadrelu import visualization`. The notebooks use the version in `src/`, installed with `pip install -e .` (Setup).
+The visualization is published as the **`deadrelu`** package (`src/deadrelu/`, its PyPI page: `PYPI_README.md`): `pip install deadrelu`, then `from deadrelu import visualization`. The notebooks use the version in `src/`, installed with `pip install -e .` (Setup). [![PyPI](https://img.shields.io/pypi/v/deadrelu)](https://pypi.org/project/deadrelu/)
 
 ```python
 %run python/imports.py

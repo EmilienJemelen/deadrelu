@@ -1,5 +1,5 @@
 import sys
-sys.path[:0] = ['python', 'src']  # the modules below, and the deadrelu package without installing it
+sys.path.insert(0, 'python')  # the modules below; deadrelu itself is installed (pip install -e .)
 
 import torch
 import torch.nn as nn

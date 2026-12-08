@@ -216,6 +216,7 @@ def measure_dead_neurons(model, data, targets, device=None):
         handles.append(module.register_forward_hook(record))
         print(f"  Hook placed on: {name} ({module.__class__.__name__})")
 
+    was_training = model.training
     model.to(device)
     model.eval()
     print("\nPassing the dataloader to measure activations...")
@@ -226,6 +227,7 @@ def measure_dead_neurons(model, data, targets, device=None):
     finally:
         for h in handles:
             h.remove()
+        model.train(was_training)
 
     nb_calls = Counter(name for name, _ in fired)
     results = {}
@@ -250,7 +252,7 @@ def measure_dead_neurons(model, data, targets, device=None):
         status = f" {nb_dead} dead ({pct:.1f}%)" if nb_dead > 0 else " none dead"
         if nb_dead_channels is not None:
             status += f", {nb_dead_channels}/{alive.shape[0]} dead channels"
-        print(f"  {label} → {status}")
+        print(f"  {label} -> {status}")
     return results, silent, nb_images
 
 
@@ -274,7 +276,7 @@ def dead_channels(results, silent, nb_images, channel_perc, exclude):
         }
     evaluated = [r for r in shown.values() if r["name"] not in exclude]
     print(
-        f"\nChannels silent on ≥{100 * channel_perc:g}% of the images: "
+        f"\nChannels silent on >={100 * channel_perc:g}% of the images: "
         f"{sum(r['nb_dead'] for r in evaluated):,}/{sum(r['nb_total'] for r in evaluated):,}"
     )
     return shown

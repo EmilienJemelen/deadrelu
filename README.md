@@ -11,7 +11,10 @@ User-friendly tools to **locate and assess the impact of dead ReLU** in PyTorch 
 
 ```bash
 pip install torch torchvision torchview graphviz matplotlib pillow numpy pandas tqdm kaggle
+pip install -e .
 ```
+
+`pip install -e .` installs the `deadrelu` package from `src/` in editable mode: the notebooks import it like any installed package, and changes to `src/deadrelu/` apply without reinstalling.
 
 Graphviz must also be installed on the system (`apt install graphviz` / `brew install graphviz`).
 
@@ -21,7 +24,7 @@ Graphviz must also be installed on the system (`apt install graphviz` / `brew in
 
 ## Dead-neuron visualization
 
-The visualization is published as the **`deadrelu`** package (`src/deadrelu/`, its PyPI page: `PYPI_README.md`): `pip install deadrelu`, then `from deadrelu import visualization`. The notebooks import it from `src/` without installing it.
+The visualization is published as the **`deadrelu`** package (`src/deadrelu/`, its PyPI page: `PYPI_README.md`): `pip install deadrelu`, then `from deadrelu import visualization`. The notebooks use the version in `src/`, installed with `pip install -e .` (Setup).
 
 ```python
 %run python/imports.py

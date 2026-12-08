@@ -2,5 +2,5 @@
 
 from .core import find_relu_sites, visualization
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__ = ["visualization", "find_relu_sites"]

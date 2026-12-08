@@ -1,3 +1,5 @@
+[![PyPI](https://img.shields.io/pypi/v/deadrelu)](https://pypi.org/project/deadrelu/)
+
 User-friendly tools to **locate and assess the impact of dead ReLU** in PyTorch networks, i.e. neurons that never activate over a dataset: where they are, how many weights they make useless, and whether a network retrained without them keeps its performance.
 
 | Notebook | Content |

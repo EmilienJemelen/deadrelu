@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "deadrelu"
+dynamic = ["version"]
+description = "Dead ReLU neurons of any PyTorch model, measured over a DataLoader and drawn on its architecture graph"
+readme = "PYPI_README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Emilien Jemelen" }]
+keywords = ["pytorch", "relu", "dead neurons", "visualization", "architecture", "jupyter"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Framework :: Jupyter",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+dependencies = ["torch>=2.0", "torchview>=0.2.7", "graphviz>=0.20"]
+
+[project.urls]
+Repository = "https://github.com/EmilienJemelen/cnn-activations"
+
+[tool.hatch.version]
+path = "src/deadrelu/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/deadrelu"]
+
+# the repo also holds notebooks, results and model weights: the source distribution takes only the package
+[tool.hatch.build.targets.sdist]
+include = ["src/deadrelu", "PYPI_README.md", "LICENSE", "pyproject.toml"]

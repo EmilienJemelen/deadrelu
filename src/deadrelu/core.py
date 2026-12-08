@@ -1,23 +1,19 @@
 """Dead ReLU neurons of any PyTorch model over a DataLoader, drawn on its architecture graph."""
 
-import copy
 import os
 import re
 from collections import Counter, defaultdict
 
-import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.overrides import TorchFunctionMode
 from torchview import draw_graph
 
-from graph_drawing import (
-    CLEAN_COLOR,
+from .drawing import (
     annotate_layers,
     build_graph,
     column_layout,
-    dead_color,
     hide_operations,
     legend_label,
     name_clusters,
@@ -25,7 +21,7 @@ from graph_drawing import (
     parse_torchview,
     summarize,
 )
-from graph_viewer import UID_PLACEHOLDER, GraphView, interactive_html
+from .viewer import UID_PLACEHOLDER, GraphView, interactive_html
 
 RELU_MODULES = (nn.ReLU, nn.ReLU6)
 RELU_FUNCTIONS = {F.relu, F.relu_, F.relu6, torch.relu, torch.relu_, torch.Tensor.relu, torch.Tensor.relu_}
@@ -34,7 +30,7 @@ RELU_FUNCTIONS = {F.relu, F.relu_, F.relu6, torch.relu, torch.relu_, torch.Tenso
 def visualization(
     model,
     data,
-    with_activation=False,
+    with_activation=True,
     device=None,
     dpi=None,
     exclude_from_dead_check=None,
@@ -48,9 +44,10 @@ def visualization(
     height=600,
 ):
     """
-    Draws the architecture of model (torchview) and, with_activation=True, the dead units of its target layers
-    over the DataLoader data (batches of (inputs, labels)).
+    Draws the architecture of model (torchview) and the dead units of its ReLUs over the DataLoader data (batches of
+    (inputs, labels)).
 
+        with_activation         : False: only the architecture, no measurement
         device                  : device of the measurement (default: the model's)
         dpi                     : resolution of the static graph
         exclude_from_dead_check : names of layers measured but not evaluated (e.g. the logits), drawn grey
@@ -60,7 +57,7 @@ def visualization(
         save_path               : also writes the graph there (.html: interactive view; .svg, .pdf, .png: static)
         return_results          : also returns the per-layer results
         channel_perc            : a channel is dead if silent (never positive) on at least this fraction of the
-                                  images, and the weights it makes useless are counted; None: neuron level
+                                  images; None: neuron level (each output position), dead if never positive
         interactive             : the interactive view (pan, zoom, search, dead-rate strip), else the static graph
         wrap                    : draws a large model as side-by-side columns
         height                  : height of the interactive view, in pixels
@@ -78,21 +75,14 @@ def visualization(
     else:
         targets = {m: n for n, m in model.named_modules() if isinstance(m, target_layers)}
 
-    results, shown, dead, weights = {}, {}, {}, None
+    results, shown = {}, {}
     if with_activation:
         results, silent, nb_images = measure_dead_neurons(model, data, targets, device)
         shown = results
         if channel_perc is not None:
-            shown, dead = dead_channels(results, silent, nb_images, channel_perc, exclude)
+            shown = dead_channels(results, silent, nb_images, channel_perc, exclude)
 
     model_graph, mapping = build_correspondence(model, input_size, targets)
-
-    if with_activation and channel_perc is not None:
-        weights = count_dead_weights(model, images, dead)[:2]
-        print(
-            f"Dead weights (no effect if these channels are zeroed): "
-            f"{weights[0]:,}/{weights[1]:,} ({100 * weights[0] / max(weights[1], 1):.1f}%)"
-        )
 
     tv = parse_torchview(model_graph.visual_graph)
     name_clusters(tv, model, mapping)
@@ -102,7 +92,7 @@ def visualization(
     if with_activation:
         unit = "channel" if channel_perc is not None else "neuron"
         layers = annotate_layers(shown, mapping, exclude, unit)
-        summary = summarize(shown, exclude, channel_perc, weights)
+        summary = summarize(shown, exclude, channel_perc)
         legend = legend_label(summary)
     columns = column_layout(tv) if wrap else None
     labels = node_labels(tv, layers)
@@ -267,10 +257,9 @@ def measure_dead_neurons(model, data, targets, device=None):
 def dead_channels(results, silent, nb_images, channel_perc, exclude):
     """
     A channel is dead if silent on at least channel_perc of the images. Adds nb_images, silent_images and
-    nb_dead_channels_perc to each entry of results. Returns (the results counted in dead channels,
-    {(name, call): dead channel indices} of the evaluated layers).
+    nb_dead_channels_perc to each entry of results. Returns the results counted in dead channels.
     """
-    shown, dead = {}, {}
+    shown = {}
     for label, res in results.items():
         key = (res["name"], res["call"])
         is_dead = silent[key].double() / nb_images[key] >= channel_perc
@@ -283,14 +272,12 @@ def dead_channels(results, silent, nb_images, channel_perc, exclude):
             "pct_dead": 100 * nb_dead / silent[key].numel(),
             "nb_dead_channels": None,
         }
-        if res["name"] not in exclude:
-            dead[key] = torch.nonzero(is_dead).flatten()
     evaluated = [r for r in shown.values() if r["name"] not in exclude]
     print(
         f"\nChannels silent on ≥{100 * channel_perc:g}% of the images: "
         f"{sum(r['nb_dead'] for r in evaluated):,}/{sum(r['nb_total'] for r in evaluated):,}"
     )
-    return shown, dead
+    return shown
 
 
 def build_correspondence(model, input_size, targets):
@@ -344,118 +331,3 @@ def collect_from_body(g, class_names=("Conv2d", "Linear")):
         if node_id and node_class and node_class.group(1) in class_names:
             nodes.append({"dot_id": int(node_id.group(1)), "class": node_class.group(1), "idx_body": i})
     return sorted(nodes, key=lambda n: n["dot_id"])
-
-
-def count_dead_weights(model, example, dead_channels):
-    """
-    Parameters of model that no longer affect its output once the channels in dead_channels ({(module name, call):
-    channel indices}) are zeroed. On a copy of the model with positive weights and no biases, fed a small positive
-    input, every activation is positive: a weight has a nonzero gradient iff it has a path to the output, and it is
-    dead if that gradient becomes zero once the channels are zeroed. example: an input batch (its shape for a float
-    input). Returns (nb_dead, nb_total, constant), constant: the output no longer depends on the input (None for a
-    non-float input).
-    """
-    nb_total = sum(p.numel() for p in model.parameters())
-    if nb_total == 0 or not any(len(ch) for ch in dead_channels.values()):
-        return 0, nb_total, False
-
-    probe = copy.deepcopy(model).float().eval()
-    device = next(probe.parameters()).device
-    gen = torch.Generator().manual_seed(0)
-    with torch.no_grad():
-        for name, p in probe.named_parameters():
-            p.requires_grad_(True)
-            if name.rsplit(".", 1)[-1] == "bias":
-                p.zero_()
-            else:
-                fan_in = p[0].numel() if p.dim() > 1 else 1
-                p.copy_((torch.rand(p.shape, generator=gen) + 0.5) / fan_in)
-        for m in probe.modules():
-            if isinstance(m, nn.modules.batchnorm._BatchNorm) and m.track_running_stats:
-                m.running_mean.zero_()
-                m.running_var.fill_(1 - m.eps)
-    if example.is_floating_point():
-        x = (torch.rand(example[:1].shape, generator=gen) + 0.5).to(device) * 1e-3
-        x.requires_grad_(True)
-    else:
-        x = example[:1].to(device)
-
-    wanted = {name for name, _ in dead_channels}
-    targets = {m: n for n, m in probe.named_modules() if n in wanted}
-    calls, zeroing = Counter(), False
-
-    def zero_dead(module, input, output):
-        name = targets[module]
-        channels = dead_channels.get((name, calls[name]))
-        calls[name] += 1
-        if not zeroing or channels is None or len(channels) == 0:
-            return None
-        keep = torch.ones(output.shape[1], device=output.device, dtype=output.dtype)
-        keep[channels.to(output.device)] = 0
-        return output * keep.view(1, -1, *[1] * (output.dim() - 2))
-
-    handles = [probe.register_forward_pre_hook(lambda module, input: calls.clear())]
-    handles += [m.register_forward_hook(zero_dead) for m in targets]
-    has_gradient = []
-    try:
-        for zeroing in (False, True):
-            probe.zero_grad(set_to_none=True)
-            x.grad = None
-            outputs = [t for t in _tensors(probe(x.clone() if x.requires_grad else x)) if t.is_floating_point()]
-            loss = sum((t * (torch.rand(t.shape, generator=gen) + 0.5).to(t.device)).sum() for t in outputs)
-            if torch.is_tensor(loss) and loss.requires_grad:
-                loss.backward()
-            has_gradient.append(
-                {
-                    n: p.grad != 0 if p.grad is not None else torch.zeros_like(p, dtype=torch.bool)
-                    for n, p in probe.named_parameters()
-                }
-            )
-    finally:
-        for h in handles:
-            h.remove()
-
-    intact, zeroed = has_gradient
-    nb_dead = sum(int((intact[n] & ~zeroed[n]).sum()) for n in intact)
-    if not x.requires_grad:
-        return nb_dead, nb_total, None
-    return nb_dead, nb_total, x.grad is None or not bool((x.grad != 0).any())
-
-
-def _tensors(output):
-    """All the tensors of a model output (tensor, tuple, list, dict, nested)."""
-    if isinstance(output, torch.Tensor):
-        return [output]
-    if isinstance(output, dict):
-        output = list(output.values())
-    if isinstance(output, (list, tuple)):
-        return [t for o in output for t in _tensors(o)]
-    return []
-
-
-def plot_dead_profile(results, exclude_from_dead_check=None):
-    """Bar chart of the dead-neuron rate of every evaluated layer, in forward order, top-level submodules
-    delimited."""
-    exclude = set(exclude_from_dead_check or [])
-    labels = [label for label, r in results.items() if r["name"] not in exclude]
-    pcts = [results[label]["pct_dead"] for label in labels]
-    colors = [dead_color(p) if p > 0 else CLEAN_COLOR for p in pcts]
-    groups = [label.split(".")[0] for label in labels]
-
-    fig, ax = plt.subplots(figsize=(max(6, 0.22 * len(labels)), 4))
-    ax.bar(range(len(labels)), pcts, color=colors, edgecolor="grey", linewidth=0.5)
-    if len(set(groups)) < len(groups):
-        starts = [i for i in range(len(groups)) if i == 0 or groups[i] != groups[i - 1]]
-        for start, end in zip(starts, starts[1:] + [len(groups)]):
-            if start > 0:
-                ax.axvline(start - 0.5, color="black", linestyle=":", linewidth=0.8)
-            ax.text((start + end - 1) / 2, 105, groups[start], ha="center", va="center", fontsize=8)
-    ax.set_xticks(range(len(labels)))
-    ax.set_xticklabels(labels, rotation=90, fontsize=7)
-    ax.set_xlim(-0.5, len(labels) - 0.5)
-    ax.set_ylim(0, 110)
-    ax.set_yticks(range(0, 101, 25))
-    ax.set_ylabel("Dead neurons (%)")
-    fig.tight_layout()
-    plt.close(fig)
-    return fig

@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 UID_PLACEHOLDER = "__DNV__"
-TEMPLATE = Path(__file__).with_name("graph_viewer.html").read_text(encoding="utf-8")
+TEMPLATE = Path(__file__).with_name("viewer.html").read_text(encoding="utf-8")
 
 
 class GraphView:

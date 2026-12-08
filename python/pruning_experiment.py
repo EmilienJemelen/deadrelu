@@ -23,7 +23,7 @@ from torch.optim import lr_scheduler
 
 import cnn
 import mammo
-from viz_utils import count_dead_weights
+from dead_weights import count_dead_weights
 
 device = mammo.device
 N_RUNS = 10

@@ -31,3 +31,8 @@ GMIC/src/utilities/reading_images.py
 GMIC/src/utilities/saving_images.py
 
 anytask.venv/
+
+# package builds
+dist/
+build/
+*.egg-info/

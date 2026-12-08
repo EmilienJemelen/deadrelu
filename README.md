@@ -10,7 +10,7 @@ User-friendly tools to **locate and assess the impact of dead ReLU** in PyTorch 
 ## Setup
 
 ```bash
-pip install torch torchvision torchview matplotlib pillow numpy pandas tqdm kaggle
+pip install torch torchvision torchview graphviz matplotlib pillow numpy pandas tqdm kaggle
 ```
 
 Graphviz must also be installed on the system (`apt install graphviz` / `brew install graphviz`).
@@ -20,6 +20,8 @@ Graphviz must also be installed on the system (`apt install graphviz` / `brew in
 - **Weights** of both models are in `models_weights/`, `load_cnn` and `load_resnet`.
 
 ## Dead-neuron visualization
+
+The visualization is published as the **`deadrelu`** package (`src/deadrelu/`, its PyPI page: `PYPI_README.md`): `pip install deadrelu`, then `from deadrelu import visualization`. The notebooks import it from `src/` without installing it.
 
 ```python
 %run python/imports.py
@@ -40,8 +42,8 @@ Main options:
 
 - `target_layers`: to choose the measured layers by type instead, e.g. `(nn.ReLU,)`: each must be a ReLU or go straight into one.
 - `channel_perc`: what is counted.
-  - A number p in (0, 1], default 1: **channels**. A channel is dead if it is never positive, at any position, on at least a fraction p of the images (with 1: on every image). The totals then also give the **dead weights**, the parameters that no longer affect the output once the dead channels are zeroed, found for any architecture by `count_dead_weights()`.
-  - `None`: **single neurons** (each output position of each channel), dead if never positive on any image. No dead weights.
+  - A number p in (0, 1], default 1: **channels**. A channel is dead if it is never positive, at any position, on at least a fraction p of the images (with 1: on every image).
+  - `None`: **single neurons** (each output position of each channel), dead if never positive on any image.
 - `exclude_from_dead_check`: layers measured but not counted, e.g. the logits when `target_layers` includes `nn.Linear`: zeroing them would make every weight count as dead.
 - `save_path`: `.html` for the interactive view, `.svg`, `.pdf` or `.png` for the static graph.
 
@@ -65,8 +67,10 @@ Terminology:
 
 | File | Content |
 |---|---|
-| `python/viz_utils.py` | `visualization()`, dead-unit measure, `count_dead_weights()` |
-| `python/graph_drawing.py`, `graph_viewer.py`, `graph_viewer.html` | annotated architecture graph and its interactive view |
+| `src/deadrelu/core.py` | `visualization()`: ReLU detection, dead-unit measure |
+| `src/deadrelu/drawing.py`, `viewer.py`, `viewer.html` | annotated architecture graph and its interactive view |
+| `pyproject.toml`, `PYPI_README.md`, `LICENSE` | packaging of `deadrelu` |
+| `python/dead_weights.py` | `count_dead_weights()`: the weights made useless by dropped channels, for the pruning study |
 | `python/cnn.py` | SmallCNN, CIFAR-10 loading, training |
 | `python/mammo.py` | ResNet-50 on RSNA: download, fine-tuning |
 | `python/pruning_experiment.py` | pruning study: runs, tables, figures |

@@ -287,9 +287,9 @@ def annotate_layers(results, mapping, exclude, unit="neuron"):
     return layers
 
 
-def summarize(results, exclude, channel_perc=None, weights=None):
+def summarize(results, exclude, channel_perc=None):
     """Network-wide totals and color legend: {title, subtitle, stats: [(text, explanation)], legend: [(color,
-    text)]}. weights: (nb_dead, nb_total) or None."""
+    text)]}."""
     evaluated = [r for r in results.values() if r["name"] not in exclude]
     nb_dead = sum(r["nb_dead"] for r in evaluated)
     nb_total = sum(r["nb_total"] for r in evaluated)
@@ -300,14 +300,6 @@ def summarize(results, exclude, channel_perc=None, weights=None):
             f"dead {unit}s / {unit}s of the evaluated layers",
         )
     ]
-    if weights is not None:
-        stats.append(
-            (
-                f"dead weights {weights[0]:,}/{weights[1]:,} ({100 * weights[0] / max(weights[1], 1):.1f}%)",
-                "parameters that no longer affect the output once the dead channels are "
-                "zeroed (filters producing them, weights reading them...) / all parameters",
-            )
-        )
     stats.append(
         (
             f"{sum(r['nb_dead'] > 0 for r in evaluated)}/{len(evaluated)} layers affected",

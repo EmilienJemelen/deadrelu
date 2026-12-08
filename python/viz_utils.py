@@ -8,6 +8,8 @@ from collections import Counter, defaultdict
 import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+from torch.overrides import TorchFunctionMode
 from torchview import draw_graph
 
 from graph_drawing import (
@@ -25,6 +27,9 @@ from graph_drawing import (
 )
 from graph_viewer import UID_PLACEHOLDER, GraphView, interactive_html
 
+RELU_MODULES = (nn.ReLU, nn.ReLU6)
+RELU_FUNCTIONS = {F.relu, F.relu_, F.relu6, torch.relu, torch.relu_, torch.Tensor.relu, torch.Tensor.relu_}
+
 
 def visualization(
     model,
@@ -33,7 +38,7 @@ def visualization(
     device=None,
     dpi=None,
     exclude_from_dead_check=None,
-    target_layers=(nn.Conv2d, nn.Linear),
+    target_layers=None,
     compact=False,
     save_path=None,
     return_results=False,
@@ -49,7 +54,8 @@ def visualization(
         device                  : device of the measurement (default: the model's)
         dpi                     : resolution of the static graph
         exclude_from_dead_check : names of layers measured but not evaluated (e.g. the logits), drawn grey
-        target_layers           : types of the measured layers: each directly followed by a ReLU, or the ReLUs
+        target_layers           : None: the ReLUs of the model, found by find_relu_sites; else the types of the
+                                  measured layers, each a ReLU or directly followed by one
         compact                 : hides tensor operations other than activations, additions, concatenations
         save_path               : also writes the graph there (.html: interactive view; .svg, .pdf, .png: static)
         return_results          : also returns the per-layer results
@@ -67,15 +73,19 @@ def visualization(
     images, _ = next(iter(data))
     input_size = (1,) + tuple(images.shape[1:])
     print(f"input_size automatically detected: {input_size}")
+    if target_layers is None:
+        targets = find_relu_sites(model, images)
+    else:
+        targets = {m: n for n, m in model.named_modules() if isinstance(m, target_layers)}
 
     results, shown, dead, weights = {}, {}, {}, None
     if with_activation:
-        results, silent, nb_images = measure_dead_neurons(model, data, target_layers, device)
+        results, silent, nb_images = measure_dead_neurons(model, data, targets, device)
         shown = results
         if channel_perc is not None:
             shown, dead = dead_channels(results, silent, nb_images, channel_perc, exclude)
 
-    model_graph, mapping = build_correspondence(model, input_size, target_layers)
+    model_graph, mapping = build_correspondence(model, input_size, targets)
 
     if with_activation and channel_perc is not None:
         weights = count_dead_weights(model, images, dead)[:2]
@@ -118,9 +128,79 @@ def visualization(
     return (out, results) if return_results else out
 
 
-def measure_dead_neurons(model, data, target_layers, device=None):
+def find_relu_sites(model, example):
     """
-    Runs every batch of data through model with a hook on every call of the target layers. Returns:
+    The modules at whose output the ReLUs of model can be read, from one forward pass of the first input of the batch
+    example: its ReLU modules (nn.ReLU, nn.ReLU6), and the layers (leaf modules) whose output goes straight into a
+    functional ReLU (F.relu, F.relu6, torch.relu, Tensor.relu, in place or not) on every call. A layer output is a
+    ReLU input only if it is the same tensor, unchanged since (version counter): `x = bn(x); x += y; F.relu(x)` does
+    not read bn. Prints the ReLU calls that cannot be read at a layer output. Returns {module: name}, in model order.
+    """
+    names = {m: n for n, m in model.named_modules()}
+    leaves = {m for m in names if not any(m.children())}
+    produced, calls, fed, unread = {}, Counter(), defaultdict(set), set()
+    depth_in_relu_module = 0
+
+    def enter(module, input):
+        nonlocal depth_in_relu_module
+        depth_in_relu_module += isinstance(module, RELU_MODULES)
+
+    def leave(module, input, output):
+        nonlocal depth_in_relu_module
+        depth_in_relu_module -= isinstance(module, RELU_MODULES)
+        if module in leaves and isinstance(output, torch.Tensor):
+            # the tensor itself is kept, so that its id is not reused by another tensor
+            produced[id(output)] = (module, calls[module], output._version, output)
+        calls[module] += 1
+
+    class WatchRelu(TorchFunctionMode):
+        def __torch_function__(self, func, types, args=(), kwargs=None):
+            kwargs = kwargs or {}
+            # the F.relu inside an nn.ReLU module is read at the module's output
+            if func in RELU_FUNCTIONS and depth_in_relu_module == 0:
+                x = args[0] if args else kwargs.get("input")
+                module, call, version, tensor = produced.get(id(x), (None, None, None, None))
+                if tensor is x and version == x._version:
+                    fed[module].add(call)
+                else:
+                    unread.add(id(x))
+            return func(*args, **kwargs)
+
+    handles = []
+    for m in names:
+        handles.append(m.register_forward_pre_hook(enter))
+        handles.append(m.register_forward_hook(leave))
+    was_training = model.training
+    model.eval()
+    try:
+        with torch.no_grad(), WatchRelu():
+            model(example[:1].to(next(model.parameters()).device))
+    finally:
+        for h in handles:
+            h.remove()
+        model.train(was_training)
+
+    sites = {m for m in names if isinstance(m, RELU_MODULES)}
+    for module, fed_calls in fed.items():
+        if len(fed_calls) == calls[module]:
+            sites.add(module)
+        else:
+            print(f"  {names[module]}: only {len(fed_calls)} of its {calls[module]} calls go into a ReLU: not measured")
+    if unread:
+        print(f"  {len(unread)} functional ReLU call(s) fed by a tensor operation, not a layer: not measured")
+    sites = {m: n for m, n in names.items() if m in sites}
+    layers = [n for m, n in sites.items() if not isinstance(m, RELU_MODULES)]
+    print(
+        f"ReLUs found: {len(sites) - len(layers)} ReLU module(s), {len(layers)} layer(s) going into a functional ReLU"
+        + (f": {', '.join(layers)}" if layers else "")
+    )
+    return sites
+
+
+def measure_dead_neurons(model, data, targets, device=None):
+    """
+    Runs every batch of data through model with a hook on every call of the modules of targets ({module: name}).
+    Returns:
         results    {label: {name, call, nb_total, nb_dead, pct_dead, nb_channels, nb_dead_channels}}: the neurons
                    (output positions) never positive, and for (C, H, W) outputs the channels never positive;
                    label is the layer name, 'name#k' for the k-th call of a layer called several times
@@ -129,7 +209,6 @@ def measure_dead_neurons(model, data, target_layers, device=None):
     """
     if device is None:
         device = next(model.parameters()).device
-    targets = {m: n for n, m in model.named_modules() if isinstance(m, target_layers)}
     fired, silent, nb_images, calls = {}, {}, Counter(), Counter()
 
     def record(module, input, output):
@@ -214,13 +293,17 @@ def dead_channels(results, silent, nb_images, channel_perc, exclude):
     return shown, dead
 
 
-def build_correspondence(model, input_size, target_layers):
-    """Draws model with torchview and matches, in forward order, each call of a target layer with its torchview
-    node. Returns (torchview graph, {layer name: [node per call]})."""
-    targets = {m: n for n, m in model.named_modules() if isinstance(m, target_layers)}
+def build_correspondence(model, input_size, targets):
+    """Draws model with torchview and matches, in forward order, each call of a module of targets ({module: name})
+    with its torchview node. Returns (torchview graph, {layer name: [node per call]})."""
+    # every module of the classes of targets is matched, since torchview's nodes are found by class: targets may be
+    # only some of them (fc1 but not fc2)
+    classes = {type(m) for m in targets}
+    same_class = {m: n for n, m in model.named_modules() if type(m) in classes}
     call_order = []
     handles = [
-        m.register_forward_hook(lambda module, input, output: call_order.append(targets[module])) for m in targets
+        m.register_forward_hook(lambda module, input, output: call_order.append(same_class[module]))
+        for m in same_class
     ]
     model_device = next(model.parameters()).device
     model_graph = draw_graph(
@@ -230,7 +313,7 @@ def build_correspondence(model, input_size, target_layers):
     for h in handles:
         h.remove()
 
-    class_names = tuple(t.__name__ for t in target_layers)
+    class_names = tuple(c.__name__ for c in classes)
     ordered_nodes = collect_from_body(model_graph.visual_graph, class_names)
     if len(ordered_nodes) != len(call_order):
         print(
@@ -247,7 +330,8 @@ def build_correspondence(model, input_size, target_layers):
                 f" misalignment: expected {actual_class} ({call_name}), "
                 f"found {tv_node['class']} (dot_id={tv_node['dot_id']})"
             )
-        mapping[call_name].append(tv_node)
+        if named[call_name] in targets:
+            mapping[call_name].append(tv_node)
     return model_graph, mapping
 
 

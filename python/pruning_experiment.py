@@ -6,7 +6,6 @@ From the repo root: python python/pruning_experiment.py --task cifar
 
 import argparse
 import json
-import math
 import random
 from collections import Counter, defaultdict
 from functools import partial
@@ -14,6 +13,8 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.patches import Patch
+from matplotlib.transforms import ScaledTranslation
 import pandas as pd
 import torch
 import torch.nn as nn
@@ -344,24 +345,32 @@ def thresholds_done(task, results_dir=None):
     return sorted((int(p.name[5:]) for p in Path(results_dir).glob("dead_*")), reverse=True)
 
 
+def _thresholds(task, thresholds, results_dir):
+    """The thresholds given, else those trained, else the task's, from 100 down."""
+    return sorted(thresholds or thresholds_done(task, results_dir) or TASKS[task]["thresholds"], reverse=True)
+
+
+def _dropped(results_dir, baseline, threshold, consensus):
+    """The channels dropped by dead_x, as saved by its runs, else from consensus_dead; and the channels of each site."""
+    dropped, n_channels = consensus_dead(baseline, threshold, consensus)
+    runs = load_runs(results_dir, f"dead_{threshold}")
+    return (runs[0]["dropped"] if runs else dropped), n_channels
+
+
 def threshold_table(task, thresholds=None, consensus=CONSENSUS, results_dir=None):
     """
-    For each threshold x (the task's and those trained): the channels dropped by dead_x (as saved by its runs, else
-    from consensus_dead), as a number and a % of the channels of the sites; the weights they make dead, as a number
-    and a % of all parameters; whether the output becomes constant; whether x was trained.
+    For each threshold x (default: those trained, else the task's): the channels dropped by dead_x, as a number and a %
+    of the channels of the sites, and the weights they make dead, as a number and a % of all parameters.
     """
     config = TASKS[task]
     results_dir = results_dir or config["results_dir"]
     baseline = load_runs(results_dir, "baseline")
-    done = thresholds_done(task, results_dir)
     architecture, example = _architecture(task), torch.zeros(config["input_shape"])
     rows = []
-    for x in sorted(set(thresholds or config["thresholds"]) | set(done), reverse=True):
-        dropped, n_channels = consensus_dead(baseline, x, consensus)
-        runs = load_runs(results_dir, f"dead_{x}")
-        dropped = runs[0]["dropped"] if runs else dropped
+    for x in _thresholds(task, thresholds, results_dir):
+        dropped, n_channels = _dropped(results_dir, baseline, x, consensus)
         n_dropped = sum(len(c) for c in dropped.values())
-        dead, total, constant = count_dead_weights(architecture, example, _probe_mask(dropped))
+        dead, total, _ = count_dead_weights(architecture, example, _probe_mask(dropped))
         rows.append(
             {
                 "x (%)": x,
@@ -369,24 +378,35 @@ def threshold_table(task, thresholds=None, consensus=CONSENSUS, results_dir=None
                 "% of channels": 100 * n_dropped / sum(n_channels.values()),
                 "dead weights": dead,
                 "% of weights": 100 * dead / total,
-                "constant output": constant,
-                "trained": x in done,
             }
         )
     return pd.DataFrame(rows).set_index("x (%)").round(3)
 
 
-def dropped_table(task, thresholds=None, consensus=CONSENSUS, results_dir=None):
-    """Number of channels of each site and, for each threshold, the number dropped (sites never dropped omitted)."""
-    config = TASKS[task]
-    baseline = load_runs(results_dir or config["results_dir"], "baseline")
-    table = {}
-    for x in thresholds or config["thresholds"]:
-        dropped, n_channels = consensus_dead(baseline, x, consensus)
-        table[f"x={x}%"] = {key: len(c) for key, c in dropped.items()}
-    df = pd.DataFrame(table).reindex(list(n_channels)).dropna(how="all").fillna(0).astype(int)
-    df.insert(0, "channels", [n_channels[key] for key in df.index])
-    df.loc["total"] = df.sum()
+def dropped_table(task, thresholds=None, consensus=CONSENSUS, results_dir=None, per_site=False):
+    """
+    The channels of each stage of the network (the first part of a site's name: layer4, fc1...; per_site: of each
+    site) and, for each threshold x (default: those trained, else the task's), the number dropped by dead_x. Stages
+    never dropped are omitted; the total is over all of them.
+    """
+    results_dir = results_dir or TASKS[task]["results_dir"]
+    baseline = load_runs(results_dir, "baseline")
+    group = (lambda key: key) if per_site else (lambda key: key.split("#")[0].split(".")[0])
+    columns = {}
+    for x in _thresholds(task, thresholds, results_dir):
+        dropped, n_channels = _dropped(results_dir, baseline, x, consensus)
+        columns[f"x={x}%"] = Counter()
+        for key, channels in dropped.items():
+            columns[f"x={x}%"][group(key)] += len(channels)
+    channels = Counter()
+    for key, n in n_channels.items():
+        channels[group(key)] += n
+
+    df = pd.DataFrame({"channels": channels, **columns}).reindex(list(channels)).fillna(0).astype(int)
+    total = df.sum()
+    df = df[df.drop(columns="channels").sum(axis=1) > 0]
+    df.loc["total"] = total
+    df.index.name = "site" if per_site else "stage"
     return df
 
 
@@ -441,101 +461,73 @@ def paired_differences(task, results_dir=None):
     return pd.DataFrame(rows).set_index("x (%)").round(4)
 
 
-def plot_paired_effects(table, diffs):
+def plot_tradeoff(task, table, results_dir=None):
     """
-    Paired test AUC differences of diffs (paired_differences), mean ± std over seeds, against x: baseline - dead
-    (treatment) above dead - random (control), on the same scale. Under each x, the channels dropped and the weights
-    they make dead, from table (threshold_table).
+    Test AUC (mean ± std over seeds) against the % of all weights removed, for each trained threshold x: dead_x at the
+    dead weights of its channels (from table, threshold_table), random_x at the mean over its seeds of the dead weights
+    of its own channels. Both curves start from the baseline, whose mean ± std is the grey band.
     """
-    xs = list(diffs.index)
-    labels = [
-        f"{x}%\n{table.loc[x, 'channels dropped']} ch. ({_pct(table.loc[x, '% of channels'])})\n"
-        f"{_pct(table.loc[x, '% of weights'])} of weights"
-        for x in xs
-    ]
-    panels = (("baseline - dead", "Treatment effect: baseline − dead"), ("dead - random", "Control: dead − random"))
-    fig, axes = plt.subplots(2, 1, figsize=(max(8, 2 + 1.7 * len(xs)), 7.5), sharex=True, sharey=True)
+    config = TASKS[task]
+    results_dir = results_dir or config["results_dir"]
+    architecture, example = _architecture(task), torch.zeros(config["input_shape"])
+    baseline = np.array([r["test"]["auc"] for r in load_runs(results_dir, "baseline")])
+    fig, ax = plt.subplots(figsize=(8, 5))
 
-    for ax, (pair, title) in zip(axes, panels):
-        ax.axhline(0, color="black", linewidth=0.8)
+    ax.axhspan(baseline.mean() - baseline.std(ddof=1), baseline.mean() + baseline.std(ddof=1), color="0.88", lw=0, zorder=0)
+    ax.axhline(baseline.mean(), color=ARM_COLORS["baseline"], linewidth=1)
+    for kind, shift in (("dead", -3), ("random", 3)):
+        points = []
+        for x in thresholds_done(task, results_dir):
+            runs = load_runs(results_dir, f"{kind}_{x}")
+            if kind == "dead":
+                removed = table.loc[x, "% of weights"]
+            else:
+                removed = []
+                for r in runs:
+                    dead, total, _ = count_dead_weights(architecture, example, _probe_mask(r["dropped"]))
+                    removed.append(100 * dead / total)
+                removed = np.mean(removed)
+            aucs = np.array([r["test"]["auc"] for r in runs])
+            points.append((removed, aucs.mean(), aucs.std(ddof=1) if len(aucs) > 1 else 0))
+        removed, mean, std = map(np.array, zip(*points))
+        # the two arms side by side (shift, in points) so that their error bars don't overlap; a shifted transform
+        # leaves the data limits unchanged, hence update_datalim
+        shifted = ax.transData + ScaledTranslation(shift / 72, 0, fig.dpi_scale_trans)
+        ax.update_datalim(np.c_[np.r_[0, removed, removed], np.r_[baseline.mean(), mean - std, mean + std]])
+        ax.plot(np.r_[0, removed], np.r_[baseline.mean(), mean], color=ARM_COLORS[kind], transform=shifted)
         ax.errorbar(
-            np.arange(len(xs)), diffs[f"{pair} mean"], yerr=diffs[f"{pair} std"], fmt="o", color="black", capsize=3
+            removed,
+            mean,
+            yerr=std,
+            fmt="o",
+            color=ARM_COLORS[kind],
+            capsize=3,
+            transform=shifted,
+            label=f"{kind} channels dropped",
         )
-        ax.set_title(title)
-        ax.set_ylabel(f"Test AUC, {pair}\n(paired)")
-        ax.grid(axis="y", color="0.92")
-    axes[1].set_xticks(np.arange(len(xs)))
-    axes[1].set_xticklabels(labels, fontsize=9)
-    axes[1].set_xlim(-0.5, len(xs) - 0.5)
-    axes[1].set_xlabel(
-        "x: silent on at least x% of validation images\n"
-        "(channels dropped, % of all channels; dead weights, % of all weights)"
-    )
+
+    ax.autoscale_view()
+    ax.margins(x=0.04, y=0.08)
+    handles, labels = ax.get_legend_handles_labels()
+    band = (Patch(color="0.88"), plt.Line2D([], [], color=ARM_COLORS["baseline"], linewidth=1))
+    ax.legend([band, *handles], ["baseline: no channel dropped (mean ± std)", *labels], loc="lower left", frameon=False)
+    ax.set_xlabel("Weights removed (% of all weights)")
+    ax.set_ylabel("Test AUC at the best epoch\n(mean ± std over seeds)")
+    ax.set_title("Test AUC against the weights removed: dead vs. random channels dropped")
+    ax.grid(color="0.92")
     fig.tight_layout()
     plt.close(fig)
     return fig
 
 
-def _pct(percent):
-    return f"{percent:.2g}%" if 0 < percent < 1 else f"{percent:.1f}%"
-
-
-def plot_test_auc(task, results_dir=None):
+def plot_learning_curves(task, table, threshold=None, results_dir=None):
     """
-    For each threshold x, the test AUC of every seed at its best epoch in the baseline, dead_x and random_x arms: one
-    dot per seed, a grey line joining a seed across arms, and the mean ± std of each arm.
+    For one threshold x of table (threshold_table; default: the one removing the most weights), mean ± std over runs
+    of the baseline, dead_x and random_x arms: loss and AUC on the training (dashed) and validation (solid) splits.
+    Below, the % of all weights that x removes.
     """
     results_dir = results_dir or TASKS[task]["results_dir"]
-    xs = thresholds_done(task, results_dir)
-    ncols = min(len(xs), 3)
-    nrows = math.ceil(len(xs) / ncols)
-    fig, axes = plt.subplots(nrows, ncols, figsize=(1 + 3.3 * ncols, 0.5 + 4 * nrows), sharey=True, squeeze=False)
-    for ax in axes.flat[len(xs) :]:
-        ax.set_visible(False)
-
-    for ax, x in zip(axes.flat, xs):
-        arms = {
-            kind: {r["seed"]: r["test"]["auc"] for r in load_runs(results_dir, arm)}
-            for kind, arm in (("baseline", "baseline"), ("dead", f"dead_{x}"), ("random", f"random_{x}"))
-        }
-        seeds = sorted(set().union(*arms.values()))
-        spread = np.linspace(-0.12, 0.12, len(seeds)) if len(seeds) > 1 else [0]
-        offset = dict(zip(seeds, spread))
-        for s in seeds:
-            points = [(i + offset[s], aucs[s]) for i, aucs in enumerate(arms.values()) if s in aucs]
-            ax.plot(*zip(*points), color="0.85", linewidth=0.8, zorder=1)
-        for i, (kind, aucs) in enumerate(arms.items()):
-            values = np.array(list(aucs.values()))
-            ax.scatter([i + offset[s] for s in aucs], values, s=16, color=ARM_COLORS[kind], zorder=2)
-            ax.errorbar(
-                i + 0.3,
-                values.mean(),
-                yerr=values.std(ddof=1) if len(values) > 1 else 0,
-                fmt="_",
-                markersize=12,
-                color=ARM_COLORS[kind],
-                capsize=3,
-                zorder=3,
-            )
-        ax.set_xticks(range(len(arms)))
-        ax.set_xticklabels(list(arms))
-        ax.set_xlim(-0.5, len(arms) - 0.3)
-        ax.set_title(f"x = {x}%")
-        ax.grid(axis="y", color="0.92")
-    for row in axes:
-        row[0].set_ylabel("Test AUC at the best epoch\n(lowest validation loss)")
-    fig.suptitle("Test AUC per seed (dots, grey lines join a seed), mean ± std per arm")
-    fig.tight_layout()
-    plt.close(fig)
-    return fig
-
-
-def plot_learning_curves(task, threshold, results_dir=None):
-    """
-    For one threshold x, mean ± std over runs of the baseline, dead_x and random_x arms: loss and AUC on the training
-    (dashed) and validation (solid) splits.
-    """
-    results_dir = results_dir or TASKS[task]["results_dir"]
+    threshold = table["% of weights"].idxmax() if threshold is None else threshold
     panels = [("loss", TASKS[task]["loss_label"]), ("auc", "AUC")]
     arms = {"baseline": "baseline", "dead": f"dead_{threshold}", "random": f"random_{threshold}"}
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))
@@ -549,13 +541,13 @@ def plot_learning_curves(task, threshold, results_dir=None):
                 curves = np.array([[h[split][metric] for h in r["history"]] for r in runs])
                 epochs = np.arange(1, curves.shape[1] + 1)
                 mean, std = curves.mean(axis=0), curves.std(axis=0)
-                ax.plot(epochs, mean, style, color=ARM_COLORS[kind], label=f"{arm} ({split})")
+                ax.plot(epochs, mean, style, color=ARM_COLORS[kind], label=f"{kind} ({split})")
                 ax.fill_between(epochs, mean - std, mean + std, color=ARM_COLORS[kind], alpha=0.15)
         ax.set_title(title)
         ax.set_xlabel("Epoch")
 
     axes[0].legend(fontsize=8)
-    fig.suptitle(f"x = {threshold}%")
+    fig.supxlabel(f"Weights removed: {table.loc[threshold, '% of weights']:.3g}% of all weights")
     fig.tight_layout()
     plt.close(fig)
     return fig
